@@ -4,8 +4,7 @@
   <meta charset="UTF-8"/>
   <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
   <title>CodeWalker Map Sorter</title>
-  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free@6.5.0/css/all.min.css"/>
-  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23161b22'/%3E%3Ctext x='6' y='24' font-size='22' fill='%23f78166'%3E🗺%3C/text%3E%3C/svg%3E"/>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%230d1117'/%3E%3Ctext x='4' y='24' font-size='22'%3E🗺%3C/text%3E%3C/svg%3E"/>
   <link rel="stylesheet" href="/static/css/style.css"/>
 </head>
 <body>
@@ -14,16 +13,17 @@
 <header id="app-header">
   <div class="header-inner">
     <div class="header-logo">
-      <i class="fas fa-map-marked-alt"></i>
+      <svg class="logo-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 20l-5.447-2.724A1 1 0 013 16.382V5.618a1 1 0 011.447-.894L9 7m0 13l6-3m-6 3V7m6 10l4.553 2.276A1 1 0 0021 18.382V7.618a1 1 0 00-.553-.894L15 4m0 13V4m0 0L9 7"/></svg>
       <span class="logo-text">CodeWalker <strong>Map Sorter</strong></span>
       <span class="logo-badge">v2.0</span>
     </div>
     <div class="header-actions">
       <button id="btn-new-session" class="btn btn-ghost" title="Nova sessão">
-        <i class="fas fa-redo"></i> Nova Sessão
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 4v6h6"/><path d="M3.51 15a9 9 0 1 0 .49-4.48"/></svg>
+        Nova Sessão
       </button>
       <a href="https://github.com/dexyfex/CodeWalker" target="_blank" class="btn btn-ghost" title="CodeWalker GitHub">
-        <i class="fab fa-github"></i>
+        <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0024 12c0-6.63-5.37-12-12-12z"/></svg>
       </a>
     </div>
   </div>
@@ -35,11 +35,13 @@
   <!-- ── STEP 1: Upload ── -->
   <section id="step-upload" class="step active">
     <div class="step-hero">
-      <div class="step-hero-icon"><i class="fas fa-folder-open"></i></div>
+      <div class="step-hero-icon">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z"/></svg>
+      </div>
       <h1>Organize seus Mapas GTA V / FiveM</h1>
       <p class="step-hero-sub">
-        Faça upload de todos os seus arquivos misturados (ymap, ytyp, ybn, ydr, ydd, ytd, yft, ymf…)
-        e o sorter agrupa automaticamente por mapa, gerando a estrutura correta para FiveM.
+        Faça upload de todos os seus arquivos misturados — <code>.ymap .ytyp .ybn .ydr .ydd .ytd .yft .ymf</code> e mais —
+        o sorter agrupa automaticamente por mapa e gera a estrutura correta para FiveM com <code>fxmanifest.lua</code> já pronto.
       </p>
     </div>
 
@@ -47,19 +49,21 @@
     <div id="drop-zone" class="drop-zone">
       <input type="file" id="file-input" multiple accept="*" style="display:none"/>
       <div class="drop-zone-content" id="drop-zone-content">
-        <i class="fas fa-cloud-upload-alt drop-icon"></i>
+        <svg class="drop-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2"><polyline points="16 16 12 12 8 16"/><line x1="12" y1="12" x2="12" y2="21"/><path d="M20.39 18.39A5 5 0 0018 9h-1.26A8 8 0 103 16.3"/></svg>
         <p class="drop-title">Arraste os arquivos aqui</p>
         <p class="drop-sub">ou clique para selecionar</p>
-        <p class="drop-hint">Suporta: .ymap .ytyp .ymf .ybn .ydr .ydd .ytd .yft .ycd .ynd .meta .lua e mais</p>
+        <p class="drop-hint">.ymap · .ytyp · .ymf · .ybn · .ydr · .ydd · .ytd · .yft · .ycd · .ynd · .meta · .lua · e mais</p>
         <button type="button" class="btn btn-primary btn-lg" id="btn-choose-files">
-          <i class="fas fa-folder-open"></i> Escolher Arquivos
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 01-2 2H4a2 2 0 01-2-2V5a2 2 0 012-2h5l2 3h9a2 2 0 012 2z"/></svg>
+          Escolher Arquivos
         </button>
       </div>
       <div class="drop-zone-preview" id="drop-zone-preview" style="display:none">
-        <i class="fas fa-file-alt"></i>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:20px;height:20px;color:var(--green)"><polyline points="20 6 9 17 4 12"/></svg>
         <span id="preview-count">0 arquivos selecionados</span>
         <button type="button" class="btn btn-ghost btn-sm" id="btn-clear-files">
-          <i class="fas fa-times"></i> Limpar
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:14px;height:14px"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+          Limpar
         </button>
       </div>
     </div>
@@ -69,55 +73,72 @@
       <div class="progress-bar-wrap">
         <div class="progress-bar-inner" id="progress-bar-inner" style="width:0%"></div>
       </div>
-      <p id="progress-label">Enviando arquivos...</p>
+      <p id="progress-label">Preparando envio…</p>
     </div>
 
     <!-- Botão analisar -->
     <div class="step-actions">
       <button id="btn-analyze" class="btn btn-primary btn-xl" disabled>
-        <i class="fas fa-search"></i> Analisar e Organizar
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:18px;height:18px"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+        Analisar e Organizar
       </button>
     </div>
 
     <!-- Info cards -->
     <div class="info-grid">
       <div class="info-card">
-        <i class="fas fa-file-code info-icon ymap"></i>
+        <div class="info-icon-wrap ymap">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 10c0 7-9 13-9 13S3 17 3 10a9 9 0 0118 0z"/><circle cx="12" cy="10" r="3"/></svg>
+        </div>
         <h3>.ymap</h3>
         <p>Map placements — posicionamento de entidades no mundo</p>
       </div>
       <div class="info-card">
-        <i class="fas fa-cubes info-icon ytyp"></i>
+        <div class="info-icon-wrap ytyp">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg>
+        </div>
         <h3>.ytyp</h3>
         <p>Map types — definição dos archetypes/modelos</p>
       </div>
       <div class="info-card">
-        <i class="fas fa-shield-alt info-icon ybn"></i>
+        <div class="info-icon-wrap ybn">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+        </div>
         <h3>.ybn</h3>
         <p>Collision bounds — colisões estáticas do mapa</p>
       </div>
       <div class="info-card">
-        <i class="fas fa-cube info-icon ydr"></i>
+        <div class="info-icon-wrap ydr">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 16V8a2 2 0 00-1-1.73l-7-4a2 2 0 00-2 0l-7 4A2 2 0 003 8v8a2 2 0 001 1.73l7 4a2 2 0 002 0l7-4A2 2 0 0021 16z"/></svg>
+        </div>
         <h3>.ydr / .ydd</h3>
         <p>Drawables — modelos 3D simples e dicionários</p>
       </div>
       <div class="info-card">
-        <i class="fas fa-image info-icon ytd"></i>
+        <div class="info-icon-wrap ytd">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
+        </div>
         <h3>.ytd</h3>
         <p>Texture dictionaries — texturas dos modelos</p>
       </div>
       <div class="info-card">
-        <i class="fas fa-car info-icon yft"></i>
+        <div class="info-icon-wrap yft">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="1" y="3" width="15" height="13"/><polygon points="16 8 20 8 23 11 23 16 16 16 16 8"/><circle cx="5.5" cy="18.5" r="2.5"/><circle cx="18.5" cy="18.5" r="2.5"/></svg>
+        </div>
         <h3>.yft</h3>
         <p>Fragments — objetos complexos e destrutíveis</p>
       </div>
       <div class="info-card">
-        <i class="fas fa-file-alt info-icon ymf"></i>
+        <div class="info-icon-wrap ymf">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+        </div>
         <h3>_manifest.ymf</h3>
-        <p>Manifest — arquivo chave lido pelo CodeWalker para agrupar mapas</p>
+        <p>Manifest — arquivo chave para agrupar mapas (CodeWalker)</p>
       </div>
       <div class="info-card">
-        <i class="fas fa-road info-icon ynd"></i>
+        <div class="info-icon-wrap ynd">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+        </div>
         <h3>.ynd / .ynv</h3>
         <p>Path nodes — nós de caminho para NPCs e GPS</p>
       </div>
@@ -154,7 +175,10 @@
     <!-- Toolbar -->
     <div class="results-toolbar">
       <div class="toolbar-left">
-        <input type="text" id="search-input" class="search-input" placeholder="&#xf002;  Filtrar recursos..." />
+        <div class="search-wrap">
+          <svg class="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+          <input type="text" id="search-input" class="search-input" placeholder="Filtrar recursos..."/>
+        </div>
         <div class="filter-chips" id="filter-chips">
           <button class="chip active" data-filter="all">Todos</button>
           <button class="chip" data-filter="YMF">Via YMF</button>
@@ -164,10 +188,12 @@
       </div>
       <div class="toolbar-right">
         <button id="btn-expand-all" class="btn btn-ghost btn-sm">
-          <i class="fas fa-expand-alt"></i> Expandir Todos
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:13px;height:13px"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>
+          Expandir
         </button>
         <button id="btn-collapse-all" class="btn btn-ghost btn-sm">
-          <i class="fas fa-compress-alt"></i> Recolher
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:13px;height:13px"><polyline points="4 14 10 14 10 20"/><polyline points="20 10 14 10 14 4"/><line x1="10" y1="14" x2="21" y2="3"/><line x1="3" y1="21" x2="14" y2="10"/></svg>
+          Recolher
         </button>
       </div>
     </div>
@@ -181,9 +207,9 @@
     <!-- Unclassified section -->
     <div id="unclassified-section" class="unclassified-section" style="display:none">
       <div class="section-header" id="unclassified-header">
-        <i class="fas fa-question-circle"></i>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:16px;height:16px;flex-shrink:0"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
         <span id="unclassified-title">Arquivos Não Classificados</span>
-        <i class="fas fa-chevron-down toggle-icon"></i>
+        <svg class="toggle-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:14px;height:14px;margin-left:auto"><polyline points="6 9 12 15 18 9"/></svg>
       </div>
       <div id="unclassified-body" class="file-grid"></div>
     </div>
@@ -201,7 +227,8 @@
         </label>
       </div>
       <button id="btn-download" class="btn btn-success btn-xl">
-        <i class="fas fa-download"></i> Baixar ZIP Organizado
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:18px;height:18px"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+        Baixar ZIP Organizado
       </button>
     </div>
 
@@ -214,8 +241,13 @@
   <div class="modal-overlay" id="modal-overlay"></div>
   <div class="modal-box">
     <div class="modal-header">
-      <h3><i class="fas fa-file-code"></i> Preview — fxmanifest.lua</h3>
-      <button class="modal-close" id="modal-close"><i class="fas fa-times"></i></button>
+      <h3>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:16px;height:16px;color:var(--blue)"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+        Preview — fxmanifest.lua
+      </h3>
+      <button class="modal-close" id="modal-close">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:16px;height:16px"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+      </button>
     </div>
     <div class="modal-body">
       <pre id="manifest-preview-content"></pre>
@@ -228,8 +260,13 @@
   <div class="modal-overlay" id="modal-rename-overlay"></div>
   <div class="modal-box modal-sm">
     <div class="modal-header">
-      <h3><i class="fas fa-edit"></i> Renomear Recurso</h3>
-      <button class="modal-close" id="modal-rename-close"><i class="fas fa-times"></i></button>
+      <h3>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:16px;height:16px;color:var(--blue)"><path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
+        Renomear Recurso
+      </h3>
+      <button class="modal-close" id="modal-rename-close">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:16px;height:16px"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+      </button>
     </div>
     <div class="modal-body">
       <label>Novo nome:</label>
