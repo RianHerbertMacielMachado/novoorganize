@@ -19,3 +19,6 @@ Thumbs.db
 .idea/
 *.swp
 *.swo
+
+# Upload sessions (arquivos temporários dos usuários)
+web/uploads/
