@@ -164,7 +164,123 @@ body {
   line-height: 1.7;
 }
 
-/* ════════════════ DROP ZONE ════════════════ */
+/* ════════════════ INPUT TABS (Arquivos / URL) ════════════════ */
+.input-tabs-wrap {
+  max-width: 680px;
+  margin: 0 auto;
+}
+.input-tabs {
+  display: flex;
+  border-bottom: 2px solid var(--border);
+  margin-bottom: 0;
+}
+.input-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 10px 20px;
+  background: none;
+  border: none;
+  border-bottom: 2px solid transparent;
+  color: var(--text3);
+  font-size: .875rem;
+  font-weight: 500;
+  cursor: pointer;
+  margin-bottom: -2px;
+  transition: color .15s, border-color .15s;
+}
+.input-tab:hover { color: var(--text); }
+.input-tab.active { color: var(--blue); border-bottom-color: var(--blue); }
+
+.input-panel { max-width: 680px; margin: 0 auto; }
+
+/* ════════════════ URL PANEL ════════════════ */
+.url-panel {
+  background: var(--bg2);
+  border: 2px dashed var(--border2);
+  border-top: none;
+  border-radius: 0 0 var(--radius-lg) var(--radius-lg);
+  padding: 28px 24px 24px;
+  margin-bottom: 24px;
+}
+.url-input-row {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+.url-input-wrap {
+  position: relative;
+  flex: 1;
+}
+.url-icon {
+  position: absolute;
+  left: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 16px; height: 16px;
+  color: var(--text3);
+  pointer-events: none;
+}
+.url-text-input {
+  width: 100%;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  color: var(--text);
+  padding: 10px 14px 10px 38px;
+  font-size: .9rem;
+  outline: none;
+  font-family: inherit;
+  transition: border-color .15s;
+}
+.url-text-input:focus { border-color: var(--blue); }
+.url-text-input::placeholder { color: var(--text3); font-size: .82rem; }
+
+.url-examples {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 14px;
+}
+.url-examples-label {
+  font-size: .75rem;
+  color: var(--text3);
+  margin-right: 2px;
+}
+.url-example-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background: var(--bg3);
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  padding: 3px 10px;
+  font-size: .73rem;
+  color: var(--text2);
+  font-family: monospace;
+}
+
+.url-status {
+  margin-top: 16px;
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+.url-status-inner {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 12px 14px;
+  font-size: .8rem;
+  color: var(--text2);
+  line-height: 1.7;
+}
+.url-status-inner .status-ok   { color: var(--green); }
+.url-status-inner .status-warn { color: var(--yellow); }
+.url-status-inner .status-err  { color: var(--red); }
+
+/* ── Garante que o drop-zone fique dentro do panel-files sem margin-top dupla ── */
+#panel-files .drop-zone { margin-top: 0; border-top-left-radius: 0; border-top-right-radius: 0; border-top: none; }
 .drop-zone {
   border: 2px dashed var(--border2);
   border-radius: var(--radius-lg);

@@ -41,6 +41,7 @@ const State = {
   expandedCards: new Set(),
   activeTab: {},
   renameTarget: null,
+  inputMode: 'files',   // 'files' | 'url'
 };
 
 // ─────────────────────────────────────────────
@@ -103,6 +104,111 @@ function animateNumber(el, from, to, duration = 700) {
 }
 
 // ─────────────────────────────────────────────
+//  Input Tabs (Arquivos / URL)
+// ─────────────────────────────────────────────
+function initInputTabs() {
+  document.querySelectorAll('.input-tab').forEach(tab => {
+    tab.addEventListener('click', () => {
+      document.querySelectorAll('.input-tab').forEach(t => t.classList.remove('active'));
+      tab.classList.add('active');
+      State.inputMode = tab.dataset.tab;
+
+      $('panel-files').style.display = State.inputMode === 'files' ? '' : 'none';
+      $('panel-url').style.display   = State.inputMode === 'url'   ? '' : 'none';
+
+      // Revalida o botão Analisar
+      updateAnalyzeBtn();
+    });
+  });
+}
+
+function updateAnalyzeBtn() {
+  const btn = $('btn-analyze');
+  if (State.inputMode === 'files') {
+    btn.disabled = selectedFiles.length === 0;
+  } else {
+    btn.disabled = !($('url-input').value.trim());
+  }
+}
+
+// ─────────────────────────────────────────────
+//  Fetch via URL
+// ─────────────────────────────────────────────
+async function doFetchUrl() {
+  const url = $('url-input').value.trim();
+  if (!url) return;
+
+  const btn = $('btn-analyze');
+  const loadBtn = $('btn-load-url');
+  const origLoadHTML = loadBtn.innerHTML;
+  loadBtn.innerHTML = `${ICONS.spinner} Carregando…`;
+  loadBtn.disabled = true;
+  btn.innerHTML = `${ICONS.spinner} Buscando arquivos…`;
+  btn.disabled = true;
+
+  $('upload-progress').style.display = '';
+  setProgress(10, 'Conectando…');
+
+  // Mostra status
+  const statusBox = $('url-status');
+  const statusInner = $('url-status-inner');
+  statusBox.style.display = '';
+  statusInner.innerHTML = `${ICONS.spinner} Carregando <code>${escHtml(url)}</code>…`;
+
+  try {
+    setProgress(30, 'Baixando arquivos…');
+
+    const resp = await fetchWithRetry('/api/fetch-url', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        url,
+        session_id: State.sessionId || undefined,
+      }),
+    }, 2);
+
+    const data = await resp.json();
+
+    if (!resp.ok) {
+      throw new Error(data.error || `HTTP ${resp.status}`);
+    }
+
+    setProgress(90, 'Analisando arquivos…');
+
+    // Monta log de status
+    let logHtml = `<span class="status-ok">✓ ${data.fetched_files} arquivo(s) encontrado(s) e analisado(s).</span>`;
+    if (data.fetch_log && data.fetch_log.length) {
+      logHtml += '<br>' + data.fetch_log.map(l =>
+        l.startsWith('⚠') ? `<span class="status-warn">${escHtml(l)}</span>` : `<span>${escHtml(l)}</span>`
+      ).join('<br>');
+    }
+    statusInner.innerHTML = logHtml;
+
+    setProgress(100, 'Análise concluída!');
+
+    State.sessionId    = data.session_id;
+    State.resources    = data.resources || [];
+    State.unclassified = data.unclassified || [];
+    State.stats        = data;
+
+    setTimeout(() => {
+      $('upload-progress').style.display = 'none';
+      showResults(data);
+    }, 400);
+
+  } catch (e) {
+    $('upload-progress').style.display = 'none';
+    statusInner.innerHTML = `<span class="status-err">✗ ${escHtml(e.message)}</span>`;
+    toast(`Erro: ${e.message}`, 'error', 7000);
+    btn.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:18px;height:18px"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg> Analisar e Organizar`;
+    btn.disabled = false;
+  } finally {
+    loadBtn.innerHTML = origLoadHTML;
+    loadBtn.disabled = false;
+  }
+}
+
+// ─────────────────────────────────────────────
 //  File selection & drop zone
 // ─────────────────────────────────────────────
 let selectedFiles = [];
@@ -132,7 +238,7 @@ function initDropZone() {
     fileInput.value = '';
     $('drop-zone-preview').style.display = 'none';
     $('drop-zone-content').style.display = '';
-    $('btn-analyze').disabled = true;
+    updateAnalyzeBtn();
   });
 }
 
@@ -143,7 +249,7 @@ function handleFiles(files) {
   $('drop-zone-content').style.display = 'none';
   const n = files.length;
   $('preview-count').textContent = `${n} arquivo${n !== 1 ? 's' : ''} selecionado${n !== 1 ? 's' : ''}`;
-  $('btn-analyze').disabled = false;
+  updateAnalyzeBtn();
 }
 
 // ─────────────────────────────────────────────
@@ -571,28 +677,6 @@ function initModals() {
 }
 
 // ─────────────────────────────────────────────
-//  New Session
-// ─────────────────────────────────────────────
-function initNewSession() {
-  $('btn-new-session').addEventListener('click', async () => {
-    if (State.sessionId) {
-      fetch(`/api/session/${State.sessionId}`, { method: 'DELETE' }).catch(() => {});
-    }
-    Object.assign(State, { sessionId: null, resources: [], unclassified: [], expandedCards: new Set(), filter: 'all', searchQuery: '' });
-    selectedFiles = [];
-    $('file-input').value = '';
-    $('drop-zone-preview').style.display = 'none';
-    $('drop-zone-content').style.display = '';
-    $('btn-analyze').disabled = true;
-    $('upload-progress').style.display = 'none';
-    $('resources-list').innerHTML = '';
-    $('step-results').style.display = 'none';
-    $('step-upload').style.display = '';
-    $('btn-analyze').innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:18px;height:18px"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg> Analisar e Organizar`;
-  });
-}
-
-// ─────────────────────────────────────────────
 //  Utility
 // ─────────────────────────────────────────────
 function escHtml(str) {
@@ -603,13 +687,62 @@ function escAttr(str) {
 }
 
 // ─────────────────────────────────────────────
+//  New Session
+// ─────────────────────────────────────────────
+function initNewSession() {
+  $('btn-new-session').addEventListener('click', async () => {
+    if (State.sessionId) {
+      fetch(`/api/session/${State.sessionId}`, { method: 'DELETE' }).catch(() => {});
+    }
+    Object.assign(State, { sessionId: null, resources: [], unclassified: [], expandedCards: new Set(), filter: 'all', searchQuery: '', inputMode: 'files' });
+    selectedFiles = [];
+    $('file-input').value = '';
+    $('drop-zone-preview').style.display = 'none';
+    $('drop-zone-content').style.display = '';
+    $('btn-analyze').disabled = true;
+    $('upload-progress').style.display = 'none';
+    $('resources-list').innerHTML = '';
+    $('step-results').style.display = 'none';
+    $('step-upload').style.display = '';
+    $('btn-analyze').innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:18px;height:18px"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg> Analisar e Organizar`;
+    // Volta para aba de arquivos
+    document.querySelectorAll('.input-tab').forEach(t => t.classList.toggle('active', t.dataset.tab === 'files'));
+    $('panel-files').style.display = '';
+    $('panel-url').style.display = 'none';
+    // Limpa URL input e status
+    $('url-input').value = '';
+    $('url-status').style.display = 'none';
+  });
+}
+
+// ─────────────────────────────────────────────
 //  Init
 // ─────────────────────────────────────────────
 document.addEventListener('DOMContentLoaded', () => {
+  initInputTabs();
   initDropZone();
   initFilters();
   initModals();
   initNewSession();
-  $('btn-analyze').addEventListener('click', doAnalyze);
+
+  // URL input → habilita botão Analisar em tempo real
+  $('url-input').addEventListener('input', updateAnalyzeBtn);
+
+  // Botão "Carregar" no painel URL → faz fetch imediato + análise
+  $('btn-load-url').addEventListener('click', () => {
+    if ($('url-input').value.trim()) doFetchUrl();
+  });
+
+  // Enter no campo URL
+  $('url-input').addEventListener('keydown', e => {
+    if (e.key === 'Enter' && $('url-input').value.trim()) doFetchUrl();
+  });
+
+  // Botão "Analisar" — despacha conforme o modo atual
+  $('btn-analyze').addEventListener('click', () => {
+    if (State.inputMode === 'url') doFetchUrl();
+    else doAnalyze();
+  });
+
   $('btn-download').addEventListener('click', downloadZip);
 });

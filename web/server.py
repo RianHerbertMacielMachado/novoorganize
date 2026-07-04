@@ -1,16 +1,19 @@
 #!/usr/bin/env python3
 """
-CodeWalker Map Sorter - Web Server v2.1
-Suporta upload em múltiplos lotes (session_id reutilizado entre lotes).
+CodeWalker Map Sorter - Web Server v2.2
+Suporta upload em múltiplos lotes (session_id reutilizado entre lotes)
+e importação via URL (GitHub repo/release, links diretos de ZIP/arquivo).
 """
 
 from __future__ import annotations
 
 import io
 import os
+import re
 import shutil
 import sys
 import threading
+import urllib.request
 import uuid
 import zipfile
 from pathlib import Path
@@ -357,7 +360,283 @@ def delete_session(session_id: str):
 
 @app.route('/api/health')
 def health():
-    return jsonify({'status': 'ok', 'version': '2.1.0'})
+    return jsonify({'status': 'ok', 'version': '2.2.0'})
+
+
+# ─────────────────────────────────────────────
+#  API: Importar via URL / GitHub
+# ─────────────────────────────────────────────
+
+# Extensões que interessam ao scanner
+_WANTED_EXTS = {
+    '.ymap', '.ytyp', '.ymf', '.ybn', '.ydr', '.ydd', '.ytd',
+    '.yft', '.ycd', '.ynd', '.ynv', '.yld', '.ysc', '.ymt',
+    '.meta', '.xml', '.lua',
+}
+
+def _is_wanted(name: str) -> bool:
+    return Path(name).suffix.lower() in _WANTED_EXTS
+
+
+def _github_url_to_api(url: str):
+    """
+    Transforma URLs GitHub em chamada de API e retorna
+    (api_url, tipo) onde tipo é 'tree' (repo/pasta) ou 'release'.
+
+    Exemplos suportados:
+      https://github.com/user/repo
+      https://github.com/user/repo/tree/branch
+      https://github.com/user/repo/tree/branch/subdir
+      https://github.com/user/repo/releases/tag/v1.0
+      https://github.com/user/repo/releases/latest
+    """
+    m = re.match(
+        r'https?://github\.com/([^/]+)/([^/]+)(?:/tree/([^/]+)(/.*)?)?'
+        r'(?:/releases(?:/(?:tag/([^/]+)|(latest)))?)?',
+        url,
+    )
+    if not m:
+        return None, None
+
+    owner, repo, branch, subpath, tag, latest = m.groups()
+    repo = repo.rstrip('/')
+
+    # Releases
+    if tag:
+        api = f'https://api.github.com/repos/{owner}/{repo}/releases/tags/{tag}'
+        return api, 'release'
+    if latest:
+        api = f'https://api.github.com/repos/{owner}/{repo}/releases/latest'
+        return api, 'release'
+    if '/releases' in url:
+        api = f'https://api.github.com/repos/{owner}/{repo}/releases/latest'
+        return api, 'release'
+
+    # Árvore de arquivos
+    ref = branch or 'HEAD'
+    path = (subpath or '').strip('/')
+    api = f'https://api.github.com/repos/{owner}/{repo}/git/trees/{ref}?recursive=1'
+    return api, f'tree:{owner}/{repo}/{path}'
+
+
+def _fetch_url_bytes(url: str, timeout: int = 30) -> bytes:
+    req = urllib.request.Request(url, headers={'User-Agent': 'cw-map-sorter/2.2'})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return r.read()
+
+
+def _extract_to_dir(data: bytes, dest: Path, source_hint: str = '') -> list[str]:
+    """Extrai ZIP para dest, retornando lista de arquivos salvos."""
+    saved = []
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as zf:
+            for member in zf.infolist():
+                if member.is_dir():
+                    continue
+                name = Path(member.filename).name
+                if not name or not _is_wanted(name):
+                    continue
+                dest_file = dest / name
+                with zf.open(member) as src, open(dest_file, 'wb') as dst:
+                    dst.write(src.read())
+                saved.append(name)
+    except zipfile.BadZipFile:
+        raise ValueError(f'O conteúdo de "{source_hint}" não é um ZIP válido.')
+    return saved
+
+
+@app.route('/api/fetch-url', methods=['POST'])
+def fetch_url():
+    """
+    Baixa arquivos GTA V de:
+      - URL direta de arquivo (.zip, .ymap, .ytyp, etc.)
+      - Repositório GitHub (baixa todos os arquivos relevantes via API)
+      - Release GitHub (baixa assets ou source ZIP)
+
+    Body JSON:
+      { "url": "...", "session_id": "..." (opcional) }
+    """
+    body = request.get_json(silent=True) or {}
+    raw_url: str = (body.get('url') or '').strip()
+    if not raw_url:
+        return jsonify({'error': 'Campo "url" é obrigatório.'}), 400
+
+    # Prepara sessão
+    session_id = (body.get('session_id') or '').strip()
+    if session_id and session_id in SESSIONS:
+        upload_dir = Path(SESSIONS[session_id]['upload_dir'])
+    else:
+        session_id = str(uuid.uuid4())
+        upload_dir = UPLOAD_BASE / session_id
+        upload_dir.mkdir(parents=True, exist_ok=True)
+
+    saved_files: list[str] = []
+    status_log: list[str] = []
+
+    try:
+        # ── GitHub? ──────────────────────────────────────────────────
+        if 'github.com' in raw_url and '/releases' not in raw_url and re.match(
+                r'https?://github\.com/[^/]+/[^/]+', raw_url):
+            # Pode ser repo, tree, ou release
+            api_url, kind = _github_url_to_api(raw_url)
+
+            if kind and kind.startswith('tree:'):
+                # Baixa via GitHub raw cada arquivo relevante na árvore
+                _, path_info = kind.split(':', 1)
+                owner_repo, *rest = path_info.split('/', 2)
+                owner, repo = path_info.split('/', 1)[0], path_info.split('/')[1]
+                filter_prefix = '/'.join(path_info.split('/')[2:]) if len(path_info.split('/')) > 2 else ''
+
+                tree_data = _fetch_url_bytes(api_url, timeout=15)
+                import json
+                tree_json = json.loads(tree_data)
+                blobs = [
+                    item for item in tree_json.get('tree', [])
+                    if item.get('type') == 'blob'
+                    and _is_wanted(item['path'])
+                    and (not filter_prefix or item['path'].startswith(filter_prefix))
+                ]
+
+                if not blobs:
+                    return jsonify({'error': 'Nenhum arquivo GTA V encontrado no repositório.'}), 404
+
+                # GitHub limita a 1000 itens em tree; avisa se truncado
+                if tree_json.get('truncated'):
+                    status_log.append('⚠️ Repositório muito grande — apenas os primeiros 1000 arquivos foram listados.')
+
+                # Extrai owner/repo da api_url
+                m2 = re.search(r'repos/([^/]+)/([^/]+)/git', api_url)
+                if m2:
+                    owner2, repo2 = m2.group(1), m2.group(2)
+                    branch_used = raw_url.split('/tree/')[1].split('/')[0] if '/tree/' in raw_url else 'HEAD'
+
+                for blob in blobs:
+                    fname = Path(blob['path']).name
+                    raw_file_url = f'https://raw.githubusercontent.com/{owner2}/{repo2}/{branch_used}/{blob["path"]}'
+                    try:
+                        file_bytes = _fetch_url_bytes(raw_file_url, timeout=20)
+                        (upload_dir / fname).write_bytes(file_bytes)
+                        saved_files.append(fname)
+                    except Exception as e:
+                        status_log.append(f'Falha ao baixar {fname}: {e}')
+
+            elif kind == 'release':
+                rel_data = _fetch_url_bytes(api_url, timeout=15)
+                import json
+                rel_json = json.loads(rel_data)
+                assets = rel_json.get('assets', [])
+                zip_assets = [a for a in assets if a['name'].endswith('.zip')]
+                gta_assets = [a for a in assets if _is_wanted(a['name'])]
+
+                if zip_assets:
+                    # Baixa e extrai o primeiro ZIP da release
+                    asset = zip_assets[0]
+                    status_log.append(f'Baixando asset: {asset["name"]} ({asset["size"]//1024} KB)…')
+                    zip_bytes = _fetch_url_bytes(asset['browser_download_url'], timeout=60)
+                    saved_files += _extract_to_dir(zip_bytes, upload_dir, asset['name'])
+                elif gta_assets:
+                    for asset in gta_assets:
+                        file_bytes = _fetch_url_bytes(asset['browser_download_url'], timeout=30)
+                        (upload_dir / asset['name']).write_bytes(file_bytes)
+                        saved_files.append(asset['name'])
+                else:
+                    # Tenta baixar o source ZIP da release
+                    src_url = rel_json.get('zipball_url')
+                    if not src_url:
+                        return jsonify({'error': 'Nenhum asset GTA V encontrado na release.'}), 404
+                    zip_bytes = _fetch_url_bytes(src_url, timeout=60)
+                    saved_files += _extract_to_dir(zip_bytes, upload_dir, 'source.zip')
+            else:
+                return jsonify({'error': 'URL do GitHub não reconhecida. Use link de repositório, pasta ou release.'}), 400
+
+        # ── Release GitHub com /releases ─────────────────────────────
+        elif 'github.com' in raw_url and '/releases' in raw_url:
+            api_url, kind = _github_url_to_api(raw_url)
+            if not api_url:
+                return jsonify({'error': 'URL do GitHub não reconhecida.'}), 400
+            rel_data = _fetch_url_bytes(api_url, timeout=15)
+            import json
+            rel_json = json.loads(rel_data)
+            assets = rel_json.get('assets', [])
+            zip_assets = [a for a in assets if a['name'].endswith('.zip')]
+            gta_assets = [a for a in assets if _is_wanted(a['name'])]
+
+            if zip_assets:
+                asset = zip_assets[0]
+                zip_bytes = _fetch_url_bytes(asset['browser_download_url'], timeout=60)
+                saved_files += _extract_to_dir(zip_bytes, upload_dir, asset['name'])
+            elif gta_assets:
+                for asset in gta_assets:
+                    file_bytes = _fetch_url_bytes(asset['browser_download_url'], timeout=30)
+                    (upload_dir / asset['name']).write_bytes(file_bytes)
+                    saved_files.append(asset['name'])
+            else:
+                src_url = rel_json.get('zipball_url')
+                if not src_url:
+                    return jsonify({'error': 'Nenhum asset GTA V encontrado na release.'}), 404
+                zip_bytes = _fetch_url_bytes(src_url, timeout=60)
+                saved_files += _extract_to_dir(zip_bytes, upload_dir, 'source.zip')
+
+        # ── URL direta de ZIP ─────────────────────────────────────────
+        elif raw_url.lower().endswith('.zip') or 'zip' in raw_url.lower().split('?')[0].split('/')[-1]:
+            status_log.append(f'Baixando ZIP de {raw_url}…')
+            zip_bytes = _fetch_url_bytes(raw_url, timeout=60)
+            saved_files += _extract_to_dir(zip_bytes, upload_dir, raw_url)
+
+        # ── URL direta de arquivo GTA V ───────────────────────────────
+        elif _is_wanted(raw_url.split('?')[0]):
+            fname = Path(raw_url.split('?')[0]).name or 'arquivo_baixado'
+            file_bytes = _fetch_url_bytes(raw_url, timeout=30)
+            (upload_dir / fname).write_bytes(file_bytes)
+            saved_files.append(fname)
+
+        else:
+            # Tenta baixar mesmo assim (pode ser redirect para ZIP)
+            status_log.append(f'Tentando baixar {raw_url}…')
+            data = _fetch_url_bytes(raw_url, timeout=60)
+            # Testa se é ZIP
+            if data[:4] == b'PK\x03\x04':
+                saved_files += _extract_to_dir(data, upload_dir, raw_url)
+            elif _is_wanted(raw_url.split('?')[0].split('/')[-1]):
+                fname = raw_url.split('?')[0].split('/')[-1]
+                (upload_dir / fname).write_bytes(data)
+                saved_files.append(fname)
+            else:
+                return jsonify({'error': 'URL não reconhecida. Use um link de arquivo GTA V, ZIP ou repositório GitHub.'}), 400
+
+    except urllib.error.HTTPError as e:
+        return jsonify({'error': f'Erro HTTP {e.code}: {e.reason}'}), 502
+    except urllib.error.URLError as e:
+        return jsonify({'error': f'Não foi possível acessar a URL: {e.reason}'}), 502
+    except ValueError as e:
+        return jsonify({'error': str(e)}), 400
+    except Exception as e:
+        return jsonify({'error': f'Erro inesperado: {str(e)}'}), 500
+
+    if not saved_files:
+        shutil.rmtree(upload_dir, ignore_errors=True)
+        return jsonify({'error': 'Nenhum arquivo GTA V encontrado na URL informada.'}), 404
+
+    # Conta total
+    total_saved = len([x for x in upload_dir.iterdir() if x.is_file()])
+
+    # Re-scan
+    try:
+        resources, unclassified = scan_folder(upload_dir, include_subfolders=False)
+    except Exception as e:
+        return jsonify({'error': f'Erro na análise: {str(e)}'}), 500
+
+    with SESSIONS_LOCK:
+        SESSIONS[session_id] = {
+            'upload_dir':   str(upload_dir),
+            'resources':    resources,
+            'unclassified': unclassified,
+        }
+
+    resp = _build_response(session_id, total_saved, resources, unclassified)
+    resp['fetch_log'] = status_log
+    resp['fetched_files'] = len(saved_files)
+    return jsonify(resp)
 
 
 # ─────────────────────────────────────────────

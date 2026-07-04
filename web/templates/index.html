@@ -45,31 +45,90 @@
       </p>
     </div>
 
-    <!-- Drop zone -->
-    <div id="drop-zone" class="drop-zone">
-      <input type="file" id="file-input" multiple accept="*" style="display:none"/>
-      <div class="drop-zone-content" id="drop-zone-content">
-        <svg class="drop-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2"><polyline points="16 16 12 12 8 16"/><line x1="12" y1="12" x2="12" y2="21"/><path d="M20.39 18.39A5 5 0 0018 9h-1.26A8 8 0 103 16.3"/></svg>
-        <p class="drop-title">Arraste os arquivos aqui</p>
-        <p class="drop-sub">ou clique para selecionar</p>
-        <p class="drop-hint">.ymap · .ytyp · .ymf · .ybn · .ydr · .ydd · .ytd · .yft · .ycd · .ynd · .meta · .lua · e mais</p>
-        <button type="button" class="btn btn-primary btn-lg" id="btn-choose-files">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 01-2 2H4a2 2 0 01-2-2V5a2 2 0 012-2h5l2 3h9a2 2 0 012 2z"/></svg>
-          Escolher Arquivos
+    <!-- Input tabs: Arquivos / URL -->
+    <div class="input-tabs-wrap" style="max-width:680px;margin:0 auto 0;">
+      <div class="input-tabs" id="input-tabs">
+        <button class="input-tab active" data-tab="files" id="itab-files">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:14px;height:14px"><path d="M22 19a2 2 0 01-2 2H4a2 2 0 01-2-2V5a2 2 0 012-2h5l2 3h9a2 2 0 012 2z"/></svg>
+          Upload de Arquivos
         </button>
-      </div>
-      <div class="drop-zone-preview" id="drop-zone-preview" style="display:none">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:20px;height:20px;color:var(--green)"><polyline points="20 6 9 17 4 12"/></svg>
-        <span id="preview-count">0 arquivos selecionados</span>
-        <button type="button" class="btn btn-ghost btn-sm" id="btn-clear-files">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:14px;height:14px"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
-          Limpar
+        <button class="input-tab" data-tab="url" id="itab-url">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:14px;height:14px"><path d="M10 13a5 5 0 007.54.54l3-3a5 5 0 00-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 00-7.54-.54l-3 3a5 5 0 007.07 7.07l1.71-1.71"/></svg>
+          URL / GitHub
         </button>
       </div>
     </div>
 
-    <!-- Upload progress -->
-    <div id="upload-progress" style="display:none" class="upload-progress">
+    <!-- ── PAINEL: Upload de Arquivos ── -->
+    <div id="panel-files" class="input-panel">
+      <!-- Drop zone -->
+      <div id="drop-zone" class="drop-zone">
+        <input type="file" id="file-input" multiple accept="*" style="display:none"/>
+        <div class="drop-zone-content" id="drop-zone-content">
+          <svg class="drop-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2"><polyline points="16 16 12 12 8 16"/><line x1="12" y1="12" x2="12" y2="21"/><path d="M20.39 18.39A5 5 0 0018 9h-1.26A8 8 0 103 16.3"/></svg>
+          <p class="drop-title">Arraste os arquivos aqui</p>
+          <p class="drop-sub">ou clique para selecionar</p>
+          <p class="drop-hint">.ymap · .ytyp · .ymf · .ybn · .ydr · .ydd · .ytd · .yft · .ycd · .ynd · .meta · .lua · e mais</p>
+          <button type="button" class="btn btn-primary btn-lg" id="btn-choose-files">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 01-2 2H4a2 2 0 01-2-2V5a2 2 0 012-2h5l2 3h9a2 2 0 012 2z"/></svg>
+            Escolher Arquivos
+          </button>
+        </div>
+        <div class="drop-zone-preview" id="drop-zone-preview" style="display:none">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:20px;height:20px;color:var(--green)"><polyline points="20 6 9 17 4 12"/></svg>
+          <span id="preview-count">0 arquivos selecionados</span>
+          <button type="button" class="btn btn-ghost btn-sm" id="btn-clear-files">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:14px;height:14px"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+            Limpar
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ── PAINEL: URL / GitHub ── -->
+    <div id="panel-url" class="input-panel" style="display:none">
+      <div class="url-panel">
+        <div class="url-input-row">
+          <div class="url-input-wrap">
+            <svg class="url-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 13a5 5 0 007.54.54l3-3a5 5 0 00-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 00-7.54-.54l-3 3a5 5 0 007.07 7.07l1.71-1.71"/></svg>
+            <input type="url" id="url-input" class="url-text-input" placeholder="https://github.com/user/repo  ou  https://exemplo.com/mapas.zip"/>
+          </div>
+          <button type="button" class="btn btn-primary" id="btn-load-url">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="8 17 12 21 16 17"/><line x1="12" y1="12" x2="12" y2="21"/><path d="M20.88 18.09A5 5 0 0018 9h-1.26A8 8 0 103 16.29"/></svg>
+            Carregar
+          </button>
+        </div>
+
+        <!-- Exemplos rápidos -->
+        <div class="url-examples">
+          <span class="url-examples-label">Formatos aceitos:</span>
+          <span class="url-example-chip">
+            <svg viewBox="0 0 24 24" fill="currentColor" style="width:11px;height:11px"><path d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0024 12c0-6.63-5.37-12-12-12z"/></svg>
+            github.com/user/repo
+          </span>
+          <span class="url-example-chip">
+            <svg viewBox="0 0 24 24" fill="currentColor" style="width:11px;height:11px"><path d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0024 12c0-6.63-5.37-12-12-12z"/></svg>
+            .../releases/tag/v1.0
+          </span>
+          <span class="url-example-chip">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:11px;height:11px"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+            link direto .zip
+          </span>
+          <span class="url-example-chip">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:11px;height:11px"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+            link direto .ymap/.ytd/…
+          </span>
+        </div>
+
+        <!-- Status do carregamento -->
+        <div id="url-status" style="display:none" class="url-status">
+          <div class="url-status-inner" id="url-status-inner"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Upload progress (compartilhado) -->
+    <div id="upload-progress" style="display:none" class="upload-progress" style="max-width:680px;margin:0 auto 16px;">
       <div class="progress-bar-wrap">
         <div class="progress-bar-inner" id="progress-bar-inner" style="width:0%"></div>
       </div>
