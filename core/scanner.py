@@ -277,7 +277,7 @@ def _extract_ymf_resource_name(filename: str) -> Optional[str]:
         return name[9:]
     elif name.startswith('manifest_') and len(name) > 9:
         return name[9:]
-    elif name.endswith('_manifest'):
+    elif name.endswith('_manifest') and len(name) > 9:
         return name[:-9]
     elif (name.startswith('manifest') and
           not name.startswith('manifest_') and
@@ -633,12 +633,24 @@ def scan_folder(source: Path, include_subfolders: bool = False,
         # Nome do recurso derivado do nome do arquivo .ymf
         resource_name = _extract_ymf_resource_name(ymf_path.name)
         if not resource_name:
-            # YMF sem nome de recurso explícito (ex: Velintes-Day.ymf)
-            # Usa o próprio stem como nome
+            # YMF sem nome de recurso explícito (ex: Velintes-Day.ymf, _manifest.ymf)
+            # Usa o próprio stem como nome provisório; será refinado abaixo se houver ymaps
             resource_name = ymf_info.base_without_hi
 
         # Lê o YMF e descobre quais ymaps/ytyps ele referencia
         referenced_stems = parse_ymf(ymf_path, hash_table)
+
+        # Refinamento do nome: se o YMF não tem nome explícito, usa o stem do ymap
+        # principal (mais curto) para ter um nome mais descritivo
+        if not _extract_ymf_resource_name(ymf_path.name) and referenced_stems:
+            ymap_stems_found = sorted(
+                (s for s in referenced_stems if s in stem_to_keys
+                 and any(file_infos[k].extension == '.ymap'
+                         for k in stem_to_keys[s])),
+                key=len
+            )
+            if ymap_stems_found:
+                resource_name = ymap_stems_found[0]
 
         # Conjunto de stems que vão fazer parte deste recurso
         resource_stems: set[str] = set()
@@ -683,6 +695,40 @@ def scan_folder(source: Path, include_subfolders: bool = False,
                         if asset_stem in stem_to_keys:
                             resource_stems.add(asset_stem)
 
+        # Terceira passagem: expansão por prefixo para arquivos RSC7 binários
+        # Quando ymap/ytyp é RSC7 (não tem XML legível), inclui arquivos cujos
+        # stems começam com o mesmo prefixo base (ex: ny_rank → ny_rank_01, ny_rank_02)
+        # Usa prefixo mínimo de 5 chars para evitar colisões acidentais
+        expanded_by_prefix: set[str] = set()
+        for yt_stem in ymap_ytyp_stems:
+            if len(yt_stem) < 5:
+                continue
+            # Inclui stems que começam com yt_stem + '_' ou yt_stem + dígito
+            for candidate_stem in stem_to_keys:
+                if candidate_stem == yt_stem:
+                    continue
+                if (candidate_stem.startswith(yt_stem + '_') or
+                        (candidate_stem.startswith(yt_stem) and
+                         len(candidate_stem) > len(yt_stem) and
+                         candidate_stem[len(yt_stem)].isdigit())):
+                    expanded_by_prefix.add(candidate_stem)
+        resource_stems.update(expanded_by_prefix)
+
+        # Quarta passagem: expansão por resource_name para capturar assets auxiliares
+        # (ytd, ybn, ydr) que compartilham o nome do recurso mas não são referenciados
+        # diretamente pelo YMF (ex: recurso 'casas' → captura 'casas.ytd', 'casas_tunnel.ybn')
+        # Só aplica quando resource_name tem ≥5 chars para evitar falsos positivos
+        if len(resource_name) >= 5:
+            rname_lower = resource_name.lower()
+            for candidate_stem in stem_to_keys:
+                if candidate_stem == rname_lower:
+                    resource_stems.add(candidate_stem)
+                elif (candidate_stem.startswith(rname_lower + '_') or
+                      (candidate_stem.startswith(rname_lower) and
+                       len(candidate_stem) > len(rname_lower) and
+                       candidate_stem[len(rname_lower)].isdigit())):
+                    resource_stems.add(candidate_stem)
+
         # Constrói o MapResource deste manifesto
         stream: list[Path] = []
         meta:   list[Path] = []
@@ -711,8 +757,17 @@ def scan_folder(source: Path, include_subfolders: bool = False,
             claimed_keys.add(ymf_key)
 
         if stream or meta or scripts:
+            # Desambiguação: se o nome já foi usado, adiciona sufixo (_b, _c…)
+            final_name = resource_name
+            used_names = {r.name for r in ymf_resources}
+            if final_name in used_names:
+                for suffix_char in 'bcdefghijklmnopqrstuvwxyz':
+                    candidate = f'{resource_name}_{suffix_char}'
+                    if candidate not in used_names:
+                        final_name = candidate
+                        break
             r = MapResource(
-                name=resource_name,
+                name=final_name,
                 stream_files=sorted(stream, key=lambda p: p.name.lower()),
                 meta_files=sorted(meta, key=lambda p: p.name.lower()),
                 script_files=sorted(scripts, key=lambda p: p.name.lower()),
