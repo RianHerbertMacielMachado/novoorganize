@@ -1,12 +1,23 @@
 """
-FiveM Map Organizer - Core Scanner Module.
+FiveM Map Organizer - Core Scanner Module  (v3 — YMF-first).
 
-Implements prefix-based clustering algorithm for grouping
-GTA V/FiveM map files into proper resources.
+Algoritmo de agrupamento multi-fase:
 
-Works with both XML and binary RSC7 format files.
-When files are binary (most real-world cases), grouping relies entirely
-on filename-based heuristics using prefix clustering.
+  Fase 0  [YMF-first — PRIORIDADE MÁXIMA]
+      Lê cada _manifest.ymf com ymf_linker (JOAAT hash + STRS).
+      Identifica quais ymaps/ytyps pertencem a cada manifesto.
+      Para cada ymap/ytyp do manifesto, lê suas referências XML
+      (archetypeName, physicsDictionary, textureDictionary…) para
+      encontrar os demais assets (.ybn, .ydr, .ytd, .yft, .ydd…).
+      Todos os arquivos resolvidos são fixados no recurso do manifesto
+      e retirados do pool livre.
+
+  Fase 1  XML — arquivos de texto restantes (.ymap/.ytyp XML)
+  Fase 2  hi@ convention linking
+  Fase 3  Prefix-based clustering (grouping key)
+  Fase 4  Merge de prefixos adjacentes
+  Fase 5  YMF Anchoring para grupos órfãos restantes
+  Fase 6  Build final MapResource objects
 """
 
 from __future__ import annotations
@@ -17,6 +28,13 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Optional
+
+from core.ymf_linker import (
+    build_hash_table,
+    parse_ymf,
+    get_ymap_referenced_names,
+    get_ytyp_referenced_names,
+)
 
 
 # Stream file extensions recognized by FiveM
@@ -544,23 +562,17 @@ def scan_folder(source: Path, include_subfolders: bool = False,
     """
     Scan a source folder and group files into FiveM resources.
 
-    Uses a multi-phase algorithm:
-    Phase 1: Inventory all files
-    Phase 2: Try XML-based dependency linking (for non-binary files)
-    Phase 3: hi@ convention linking
-    Phase 4: Prefix-based clustering using grouping keys
-    Phase 5: Merge small groups into larger ones with shared prefix
+    Phase 0: YMF-first  (nova — prioridade máxima)
+        Lê cada _manifest*.ymf → resolve ymaps/ytyps referenciados (JOAAT + STRS)
+        → para cada ymap/ytyp resolve assets via XML → forma recursos completos.
+    Phase 1: XML-based dependency linking (arquivos de texto restantes)
+    Phase 2: hi@ convention
+    Phase 3: Prefix-based clustering using grouping keys
+    Phase 4: Merge groups with shared prefix at underscore boundary
+    Phase 5: YMF Anchoring (orphan groups → nearest manifest)
     Phase 6: Build final MapResource objects
-
-    Args:
-        source: Path to the source folder containing mixed map files.
-        include_subfolders: Whether to scan subdirectories recursively.
-        progress_callback: Optional callback(current, total, message) for progress.
-
-    Returns:
-        Tuple of (list of MapResource groups, list of unclassified file paths).
     """
-    # === PHASE 1: Initial Inventory ===
+    # === INVENTÁRIO INICIAL ===
     all_files: list[Path] = []
     if include_subfolders:
         for p in source.rglob('*'):
@@ -574,8 +586,8 @@ def scan_folder(source: Path, include_subfolders: bool = False,
     if not all_files:
         return [], []
 
-    # Build FileInfo for each file
-    file_infos: dict[str, FileInfo] = {}  # key = absolute path string
+    # Build FileInfo para cada arquivo
+    file_infos: dict[str, FileInfo] = {}   # key = str(path)
     basename_lookup: dict[str, list[str]] = defaultdict(list)
     base_no_hi_lookup: dict[str, list[str]] = defaultdict(list)
 
@@ -586,106 +598,226 @@ def scan_folder(source: Path, include_subfolders: bool = False,
         basename_lookup[info.basename].append(key)
         base_no_hi_lookup[info.base_without_hi].append(key)
 
-    if progress_callback:
-        progress_callback(10, 100, "Inventário completo...")
-
-    # Extract YMF resource names for naming
-    ymf_resource_names: dict[str, str] = {}  # filename -> resource_name
+    # Mapa auxiliar: stem_lowercase → lista de keys (independente de extensão)
+    stem_to_keys: dict[str, list[str]] = defaultdict(list)
     for key, info in file_infos.items():
+        stem_to_keys[info.base_without_hi].append(key)
+
+    if progress_callback:
+        progress_callback(5, 100, "Inventário completo...")
+
+    # =========================================================
+    # FASE 0 — YMF-first: cadeia manifesto → ymap/ytyp → assets
+    # =========================================================
+    ymf_resources: list[MapResource] = []   # recursos já finalizados nesta fase
+    claimed_keys: set[str] = set()          # keys já atribuídas a um recurso YMF
+
+    # Constrói a tabela de hashes JOAAT uma única vez
+    hash_table = build_hash_table(all_files)
+
+    # Coleta todos os YMF que são manifestos
+    ymf_keys = [k for k, v in file_infos.items() if v.extension == '.ymf']
+
+    # Ordena: manifests nomeados primeiro (têm nome de recurso explícito), depois genéricos
+    def _ymf_priority(k: str) -> int:
+        name = file_infos[k].path.name.lower()
+        rname = _extract_ymf_resource_name(name)
+        return 0 if rname else 1
+
+    ymf_keys.sort(key=_ymf_priority)
+
+    for ymf_key in ymf_keys:
+        ymf_info = file_infos[ymf_key]
+        ymf_path = ymf_info.path
+
+        # Nome do recurso derivado do nome do arquivo .ymf
+        resource_name = _extract_ymf_resource_name(ymf_path.name)
+        if not resource_name:
+            # YMF sem nome de recurso explícito (ex: Velintes-Day.ymf)
+            # Usa o próprio stem como nome
+            resource_name = ymf_info.base_without_hi
+
+        # Lê o YMF e descobre quais ymaps/ytyps ele referencia
+        referenced_stems = parse_ymf(ymf_path, hash_table)
+
+        # Conjunto de stems que vão fazer parte deste recurso
+        resource_stems: set[str] = set()
+        resource_stems.add(ymf_info.base_without_hi)  # o próprio YMF
+
+        # Expande: para cada ymap/ytyp referenciado, lê seus assets XML
+        ymap_ytyp_stems = set()
+        for stem in referenced_stems:
+            # Verifica se existe um arquivo com esse stem na pasta
+            if stem in stem_to_keys:
+                resource_stems.add(stem)
+                # Se for ymap ou ytyp, expande via XML
+                for key in stem_to_keys[stem]:
+                    ext = file_infos[key].extension
+                    if ext in ('.ymap', '.ytyp'):
+                        ymap_ytyp_stems.add(stem)
+
+        # Para cada ymap/ytyp encontrado, resolve assets via XML
+        for yt_stem in ymap_ytyp_stems:
+            for key in stem_to_keys[yt_stem]:
+                ext = file_infos[key].extension
+                path = file_infos[key].path
+
+                if ext == '.ymap':
+                    asset_names = get_ymap_referenced_names(path)
+                elif ext == '.ytyp':
+                    asset_names = get_ytyp_referenced_names(path)
+                else:
+                    continue
+
+                for asset_stem in asset_names:
+                    if asset_stem in stem_to_keys:
+                        resource_stems.add(asset_stem)
+
+        # Segunda passagem: para cada ymap recém adicionado via ytyp, expande também
+        # (garante que ymaps adicionados indiretamente também tenham seus assets)
+        for extra_stem in list(resource_stems):
+            for key in stem_to_keys.get(extra_stem, []):
+                ext = file_infos[key].extension
+                if ext == '.ymap':
+                    for asset_stem in get_ymap_referenced_names(file_infos[key].path):
+                        if asset_stem in stem_to_keys:
+                            resource_stems.add(asset_stem)
+
+        # Constrói o MapResource deste manifesto
+        stream: list[Path] = []
+        meta:   list[Path] = []
+        scripts: list[Path] = []
+        unclassified_f: list[Path] = []
+
+        for stem in resource_stems:
+            for key in stem_to_keys.get(stem, []):
+                if key in claimed_keys:
+                    continue
+                info = file_infos[key]
+                classification = _classify_file(info)
+                if classification == 'stream':
+                    stream.append(info.path)
+                elif classification == 'meta':
+                    meta.append(info.path)
+                elif classification == 'script':
+                    scripts.append(info.path)
+                else:
+                    unclassified_f.append(info.path)
+                claimed_keys.add(key)
+
+        # Adiciona o arquivo .ymf em si (sempre vai para stream)
+        if ymf_key not in claimed_keys:
+            stream.append(ymf_path)
+            claimed_keys.add(ymf_key)
+
+        if stream or meta or scripts:
+            r = MapResource(
+                name=resource_name,
+                stream_files=sorted(stream, key=lambda p: p.name.lower()),
+                meta_files=sorted(meta, key=lambda p: p.name.lower()),
+                script_files=sorted(scripts, key=lambda p: p.name.lower()),
+                unclassified_files=sorted(unclassified_f, key=lambda p: p.name.lower()),
+                method='YMF',
+            )
+            r.compute_status()
+            ymf_resources.append(r)
+
+    if progress_callback:
+        progress_callback(35, 100, f"Fase YMF completa: {len(ymf_resources)} recursos...")
+
+    # Arquivos restantes (não atribuídos pela Fase 0)
+    free_keys = [k for k in file_infos if k not in claimed_keys]
+
+    if not free_keys:
+        ymf_resources.sort(key=lambda r: r.name.lower())
+        return ymf_resources, []
+
+    # =========================================================
+    # FASES 1–6: algoritmo original para os arquivos restantes
+    # =========================================================
+
+    # Build FileInfo subset para os arquivos livres
+    free_infos = {k: file_infos[k] for k in free_keys}
+
+    free_basename_lookup: dict[str, list[str]] = defaultdict(list)
+    free_base_no_hi_lookup: dict[str, list[str]] = defaultdict(list)
+    for k, info in free_infos.items():
+        free_basename_lookup[info.basename].append(k)
+        free_base_no_hi_lookup[info.base_without_hi].append(k)
+
+    ymf_resource_names: dict[str, str] = {}
+    for k, info in free_infos.items():
         if info.extension == '.ymf':
             rname = _extract_ymf_resource_name(info.path.name)
             if rname:
                 ymf_resource_names[info.path.name.lower()] = rname
 
-    # === PHASE 2: XML-based dependency linking (only for non-binary files) ===
+    # === PHASE 1: XML-based dependency linking ===
     uf = UnionFind()
-    for key in file_infos:
+    for key in free_keys:
         uf.make_set(key)
 
     xml_connected: set[str] = set()
 
-    # Try parsing .ymap files
-    ymap_files = [k for k, v in file_infos.items() if v.extension == '.ymap']
-    for ymap_key in ymap_files:
+    ymap_free = [k for k in free_keys if file_infos[k].extension == '.ymap']
+    for ymap_key in ymap_free:
         info = file_infos[ymap_key]
         parsed = parse_ymap(info.path)
         if parsed is None:
-            continue  # Binary RSC7, skip
-
+            continue
         refs: set[str] = set()
         refs.update(parsed['archetype_names'])
         refs.update(parsed['physics_dictionaries'])
-
         for ref_name in refs:
             ref_lower = ref_name.lower()
-            if ref_lower in basename_lookup:
-                for target_key in basename_lookup[ref_lower]:
-                    uf.union(ymap_key, target_key)
-                    xml_connected.add(ymap_key)
-                    xml_connected.add(target_key)
-            if ref_lower in base_no_hi_lookup:
-                for target_key in base_no_hi_lookup[ref_lower]:
-                    uf.union(ymap_key, target_key)
-                    xml_connected.add(ymap_key)
-                    xml_connected.add(target_key)
+            for lkup in (free_basename_lookup, free_base_no_hi_lookup):
+                if ref_lower in lkup:
+                    for target_key in lkup[ref_lower]:
+                        uf.union(ymap_key, target_key)
+                        xml_connected.add(ymap_key)
+                        xml_connected.add(target_key)
 
-    if progress_callback:
-        progress_callback(25, 100, "Análise XML completa...")
-
-    # Try parsing .ytyp files
-    ytyp_files = [k for k, v in file_infos.items() if v.extension == '.ytyp']
-    for ytyp_key in ytyp_files:
+    ytyp_free = [k for k in free_keys if file_infos[k].extension == '.ytyp']
+    for ytyp_key in ytyp_free:
         info = file_infos[ytyp_key]
         parsed = parse_ytyp(info.path)
         if parsed is None:
             continue
-
         refs: set[str] = set()
         refs.update(parsed.get('textures', set()))
         refs.update(parsed.get('drawables', set()))
         refs.update(parsed.get('assets_ydr', set()))
         refs.update(parsed.get('assets_yft', set()))
         refs.update(parsed.get('archetype_names', set()))
-
         for ref_name in refs:
             ref_lower = ref_name.lower()
-            if ref_lower in basename_lookup:
-                for target_key in basename_lookup[ref_lower]:
-                    uf.union(ytyp_key, target_key)
-                    xml_connected.add(ytyp_key)
-                    xml_connected.add(target_key)
-            if ref_lower in base_no_hi_lookup:
-                for target_key in base_no_hi_lookup[ref_lower]:
-                    uf.union(ytyp_key, target_key)
-                    xml_connected.add(ytyp_key)
-                    xml_connected.add(target_key)
+            for lkup in (free_basename_lookup, free_base_no_hi_lookup):
+                if ref_lower in lkup:
+                    for target_key in lkup[ref_lower]:
+                        uf.union(ytyp_key, target_key)
+                        xml_connected.add(ytyp_key)
+                        xml_connected.add(target_key)
 
     if progress_callback:
-        progress_callback(40, 100, "Análise YTYP completa...")
+        progress_callback(50, 100, "Análise XML completa...")
 
-    # === PHASE 3: hi@ convention ===
-    for key, info in file_infos.items():
+    # === PHASE 2: hi@ convention ===
+    for key, info in free_infos.items():
         if info.hi_prefix:
             base_name = info.base_without_hi
-            if base_name in basename_lookup:
-                for base_key in basename_lookup[base_name]:
+            if base_name in free_basename_lookup:
+                for base_key in free_basename_lookup[base_name]:
                     uf.union(key, base_key)
 
-    if progress_callback:
-        progress_callback(50, 100, "Convenção hi@ aplicada...")
-
-    # === PHASE 4: Prefix-based clustering using grouping keys ===
-    # Compute grouping key for each file
+    # === PHASE 3: Prefix-based clustering ===
     key_to_group_key: dict[str, str] = {}
     group_key_members: dict[str, list[str]] = defaultdict(list)
 
-    for key, info in file_infos.items():
-        match_name = info.base_without_hi
-        gk = _get_grouping_key(match_name)
+    for key, info in free_infos.items():
+        gk = _get_grouping_key(info.base_without_hi)
         key_to_group_key[key] = gk
         group_key_members[gk].append(key)
 
-    # Union all files sharing the same grouping key
     for gk, members in group_key_members.items():
         if len(members) > 1:
             first = members[0]
@@ -695,18 +827,12 @@ def scan_folder(source: Path, include_subfolders: bool = False,
     if progress_callback:
         progress_callback(65, 100, "Agrupamento por chave completo...")
 
-    # === PHASE 5: Merge groups that share prefix at underscore boundary ===
-    # Get current groups and their grouping keys
+    # === PHASE 4: Merge adjacent groups sharing prefix ===
     current_groups = uf.get_groups()
 
-    # For each group, compute a "group prefix" from its members' grouping keys
-    group_prefixes: dict[str, str] = {}  # representative -> prefix
+    group_prefixes: dict[str, str] = {}
     for rep, members in current_groups.items():
-        # Collect all grouping keys in this group
-        gkeys = set()
-        for m in members:
-            gkeys.add(key_to_group_key[m])
-        # The group prefix is the LCP of all grouping keys
+        gkeys = {key_to_group_key[m] for m in members}
         sorted_gkeys = sorted(gkeys)
         if len(sorted_gkeys) == 1:
             group_prefixes[rep] = sorted_gkeys[0]
@@ -721,7 +847,6 @@ def scan_folder(source: Path, include_subfolders: bool = False,
                     break
             group_prefixes[rep] = first[:lcp] if lcp >= 3 else sorted_gkeys[0]
 
-    # Identify which groups contain a .ymf manifest (these should NOT be merged together)
     groups_with_ymf: set[str] = set()
     for rep, members in current_groups.items():
         for m in members:
@@ -729,87 +854,54 @@ def scan_folder(source: Path, include_subfolders: bool = False,
                 groups_with_ymf.add(rep)
                 break
 
-    # Sort groups by their prefix for adjacent merging
     sorted_reps = sorted(current_groups.keys(), key=lambda r: group_prefixes.get(r, ''))
-
-    # Merge adjacent groups sharing prefix at _ boundary
     for i in range(len(sorted_reps) - 1):
         rep1 = sorted_reps[i]
         rep2 = sorted_reps[i + 1]
-
-        # CRITICAL: Never merge two groups if BOTH contain a .ymf manifest
-        # Each manifest defines its own separate resource
         if rep1 in groups_with_ymf and rep2 in groups_with_ymf:
             continue
-
         prefix1 = group_prefixes.get(rep1, '')
         prefix2 = group_prefixes.get(rep2, '')
-
-        # Compute common prefix
         cp_len = 0
         for k in range(min(len(prefix1), len(prefix2))):
             if prefix1[k] == prefix2[k]:
                 cp_len += 1
             else:
                 break
-
         if cp_len < 5:
             continue
-
         prefix = prefix1[:cp_len]
         r1 = prefix1[cp_len:]
         r2 = prefix2[cp_len:]
-
-        # Merge rules
         should_merge = False
-
-        # Key rule: if the shared prefix ends with underscore, everything
-        # after it is a sub-variant of the same parent resource
-        # e.g., "1quebradashop_" + "comercio" vs "predinho" -> same resource
         if prefix.endswith('_') and cp_len >= 6:
             should_merge = True
-        # Both diverge at underscore or end
         elif (not r1 or r1[0] == '_') and (not r2 or r2[0] == '_'):
             should_merge = True
-        # One ends, other has underscore
         elif (not r1 and r2 and r2[0] == '_') or (not r2 and r1 and r1[0] == '_'):
             should_merge = True
-        # One ends, other continues without underscore
-        elif (not r1 or not r2):
+        elif not r1 or not r2:
             longer = r1 if r1 else r2
             if longer and longer[0].isdigit() and cp_len >= 6:
-                # Digit continuation (e.g., "shop10" vs "shop")
                 should_merge = True
             elif longer and len(longer) <= 6 and cp_len >= 12:
-                # Short extension of a long common prefix
-                # e.g., "quebradashopgraf" + "atl" (16 char prefix, 3 char extension)
                 should_merge = True
-        # Both continue without underscore but prefix contains underscore
-        # and is long enough (e.g., "quebradashop_v3" prefix with "9" vs "10")
         elif '_' in prefix and cp_len >= 10:
             should_merge = True
-
         if should_merge:
-            # Find actual keys from each group to union
-            key1 = current_groups[rep1][0]
-            key2 = current_groups[rep2][0]
-            uf.union(key1, key2)
+            uf.union(current_groups[rep1][0], current_groups[rep2][0])
 
     if progress_callback:
         progress_callback(75, 100, "Mesclagem de prefixos completa...")
 
-    # === PHASE 5.5: YMF Anchoring ===
-    # Manifests define resources — absorb orphan groups into manifest groups
-    phase55_groups = uf.get_groups()
-
-    # Identify groups that contain a _manifest*.ymf
-    manifest_groups: dict[str, str] = {}  # resource_name -> representative key of manifest group
-    manifest_reps: set[str] = set()       # representatives that have manifests
-
-    for rep, members in phase55_groups.items():
+    # === PHASE 5: YMF Anchoring ===
+    phase5_groups = uf.get_groups()
+    manifest_groups: dict[str, str] = {}
+    manifest_reps: set[str] = set()
+    for rep, members in phase5_groups.items():
         for m in members:
-            info = file_infos[m]
-            if info.extension == '.ymf':
+            info = free_infos.get(m)
+            if info and info.extension == '.ymf':
                 rname = _extract_ymf_resource_name(info.path.name)
                 if rname and len(rname) >= 3:
                     manifest_groups[rname] = rep
@@ -817,112 +909,84 @@ def scan_folder(source: Path, include_subfolders: bool = False,
                     break
 
     if manifest_groups:
-        # Find groups WITHOUT a manifest
-        orphan_reps = [r for r in phase55_groups if r not in manifest_reps]
-
-        # Strategy 1: If there's exactly 1 manifest and the total file count is
-        # relatively small (<=100), this is likely a single-resource folder.
-        # Absorb ALL orphan groups into the manifest group.
-        total_file_count = len(file_infos)
-        if len(manifest_groups) == 1 and total_file_count <= 100:
-            manifest_rep_key = list(manifest_groups.values())[0]
-            manifest_any_member = phase55_groups[manifest_rep_key][0]
-            for orphan_rep in orphan_reps:
-                orphan_any_member = phase55_groups[orphan_rep][0]
-                uf.union(manifest_any_member, orphan_any_member)
+        orphan_reps = [r for r in phase5_groups if r not in manifest_reps]
+        total_free = len(free_keys)
+        if len(manifest_groups) == 1 and total_free <= 100:
+            mrep = list(manifest_groups.values())[0]
+            any_m = phase5_groups[mrep][0]
+            for orep in orphan_reps:
+                uf.union(any_m, phase5_groups[orep][0])
         else:
-            # Strategy 2: For large multi-manifest datasets, absorb orphan groups
-            # whose grouping key contains the manifest resource name as a substring
-            # or starts with it.
-            for orphan_rep in orphan_reps:
-                orphan_members = phase55_groups[orphan_rep]
-                # Get the set of grouping keys in this orphan group
-                orphan_gkeys = set()
-                for m in orphan_members:
-                    orphan_gkeys.add(key_to_group_key[m])
-
-                # Check each manifest for a match
+            for orep in orphan_reps:
+                orphan_gkeys = {key_to_group_key[m] for m in phase5_groups[orep]}
                 best_manifest = None
-                best_match_len = 0
-
+                best_len = 0
                 for rname, mrep in manifest_groups.items():
                     for ogk in orphan_gkeys:
-                        # Match: grouping key starts with resource name
-                        if ogk.startswith(rname) and len(rname) > best_match_len:
+                        if ogk.startswith(rname) and len(rname) > best_len:
                             best_manifest = mrep
-                            best_match_len = len(rname)
-                        # Match: resource name starts with grouping key
-                        elif rname.startswith(ogk) and len(ogk) >= 5 and len(ogk) > best_match_len:
+                            best_len = len(rname)
+                        elif rname.startswith(ogk) and len(ogk) >= 5 and len(ogk) > best_len:
                             best_manifest = mrep
-                            best_match_len = len(ogk)
-
-                if best_manifest and best_match_len >= 5:
-                    manifest_member = phase55_groups[best_manifest][0]
-                    orphan_member = orphan_members[0]
-                    uf.union(manifest_member, orphan_member)
+                            best_len = len(ogk)
+                if best_manifest and best_len >= 5:
+                    uf.union(phase5_groups[best_manifest][0], phase5_groups[orep][0])
 
     if progress_callback:
         progress_callback(85, 100, "Ancoragem YMF completa...")
 
-    # === PHASE 6: Build final MapResource objects ===
+    # === PHASE 6: Build final MapResource objects (arquivos livres) ===
     final_groups = uf.get_groups()
 
-    resources: list[MapResource] = []
+    free_resources: list[MapResource] = []
     unclassified_paths: list[Path] = []
 
     for rep, members in final_groups.items():
-        # Classify all files in this group
-        stream: list[Path] = []
-        meta: list[Path] = []
-        scripts: list[Path] = []
-        unclassified: list[Path] = []
+        stream2: list[Path] = []
+        meta2:   list[Path] = []
+        scripts2: list[Path] = []
+        unclassified2: list[Path] = []
         has_known_ext = False
 
         for key in members:
             info = file_infos[key]
             classification = _classify_file(info)
             ext = info.extension
-
             if ext in STREAM_EXTENSIONS or ext in META_EXTENSIONS or ext == SCRIPT_EXTENSION:
                 has_known_ext = True
-
             if classification == 'stream':
-                stream.append(info.path)
+                stream2.append(info.path)
             elif classification == 'meta':
-                meta.append(info.path)
+                meta2.append(info.path)
             elif classification == 'script':
-                scripts.append(info.path)
+                scripts2.append(info.path)
             else:
-                unclassified.append(info.path)
+                unclassified2.append(info.path)
 
-        # If group has no known FiveM extensions, send to unclassified
         if not has_known_ext:
             for key in members:
                 unclassified_paths.append(file_infos[key].path)
             continue
 
-        # Determine group name
         group_name = _determine_group_name(members, file_infos, ymf_resource_names)
-
-        # Determine method
         method = 'NAME'
         for key in members:
             if key in xml_connected:
                 method = 'XML'
                 break
 
-        resource = MapResource(
+        r = MapResource(
             name=group_name,
-            stream_files=sorted(stream, key=lambda p: p.name.lower()),
-            meta_files=sorted(meta, key=lambda p: p.name.lower()),
-            script_files=sorted(scripts, key=lambda p: p.name.lower()),
-            unclassified_files=sorted(unclassified, key=lambda p: p.name.lower()),
-            method=method
+            stream_files=sorted(stream2, key=lambda p: p.name.lower()),
+            meta_files=sorted(meta2, key=lambda p: p.name.lower()),
+            script_files=sorted(scripts2, key=lambda p: p.name.lower()),
+            unclassified_files=sorted(unclassified2, key=lambda p: p.name.lower()),
+            method=method,
         )
-        resource.compute_status()
+        r.compute_status()
 
-        if resource.stream_files or resource.meta_files or resource.script_files:
-            resources.append(resource)
+        if r.stream_files or r.meta_files or r.script_files:
+            free_resources.append(r)
         else:
             for key in members:
                 unclassified_paths.append(file_infos[key].path)
@@ -930,7 +994,6 @@ def scan_folder(source: Path, include_subfolders: bool = False,
     if progress_callback:
         progress_callback(100, 100, "Escaneamento completo!")
 
-    # Sort resources by name
-    resources.sort(key=lambda r: r.name.lower())
-
-    return resources, unclassified_paths
+    all_resources = ymf_resources + free_resources
+    all_resources.sort(key=lambda r: r.name.lower())
+    return all_resources, unclassified_paths
