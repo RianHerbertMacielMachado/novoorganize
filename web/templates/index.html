@@ -1,0 +1,251 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>CodeWalker Map Sorter</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free@6.5.0/css/all.min.css"/>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23161b22'/%3E%3Ctext x='6' y='24' font-size='22' fill='%23f78166'%3E🗺%3C/text%3E%3C/svg%3E"/>
+  <link rel="stylesheet" href="/static/css/style.css"/>
+</head>
+<body>
+
+<!-- ══════════════════ HEADER ══════════════════ -->
+<header id="app-header">
+  <div class="header-inner">
+    <div class="header-logo">
+      <i class="fas fa-map-marked-alt"></i>
+      <span class="logo-text">CodeWalker <strong>Map Sorter</strong></span>
+      <span class="logo-badge">v2.0</span>
+    </div>
+    <div class="header-actions">
+      <button id="btn-new-session" class="btn btn-ghost" title="Nova sessão">
+        <i class="fas fa-redo"></i> Nova Sessão
+      </button>
+      <a href="https://github.com/dexyfex/CodeWalker" target="_blank" class="btn btn-ghost" title="CodeWalker GitHub">
+        <i class="fab fa-github"></i>
+      </a>
+    </div>
+  </div>
+</header>
+
+<!-- ══════════════════ MAIN ══════════════════ -->
+<main id="app-main">
+
+  <!-- ── STEP 1: Upload ── -->
+  <section id="step-upload" class="step active">
+    <div class="step-hero">
+      <div class="step-hero-icon"><i class="fas fa-folder-open"></i></div>
+      <h1>Organize seus Mapas GTA V / FiveM</h1>
+      <p class="step-hero-sub">
+        Faça upload de todos os seus arquivos misturados (ymap, ytyp, ybn, ydr, ydd, ytd, yft, ymf…)
+        e o sorter agrupa automaticamente por mapa, gerando a estrutura correta para FiveM.
+      </p>
+    </div>
+
+    <!-- Drop zone -->
+    <div id="drop-zone" class="drop-zone">
+      <input type="file" id="file-input" multiple accept="*" style="display:none"/>
+      <div class="drop-zone-content" id="drop-zone-content">
+        <i class="fas fa-cloud-upload-alt drop-icon"></i>
+        <p class="drop-title">Arraste os arquivos aqui</p>
+        <p class="drop-sub">ou clique para selecionar</p>
+        <p class="drop-hint">Suporta: .ymap .ytyp .ymf .ybn .ydr .ydd .ytd .yft .ycd .ynd .meta .lua e mais</p>
+        <button type="button" class="btn btn-primary btn-lg" id="btn-choose-files">
+          <i class="fas fa-folder-open"></i> Escolher Arquivos
+        </button>
+      </div>
+      <div class="drop-zone-preview" id="drop-zone-preview" style="display:none">
+        <i class="fas fa-file-alt"></i>
+        <span id="preview-count">0 arquivos selecionados</span>
+        <button type="button" class="btn btn-ghost btn-sm" id="btn-clear-files">
+          <i class="fas fa-times"></i> Limpar
+        </button>
+      </div>
+    </div>
+
+    <!-- Upload progress -->
+    <div id="upload-progress" style="display:none" class="upload-progress">
+      <div class="progress-bar-wrap">
+        <div class="progress-bar-inner" id="progress-bar-inner" style="width:0%"></div>
+      </div>
+      <p id="progress-label">Enviando arquivos...</p>
+    </div>
+
+    <!-- Botão analisar -->
+    <div class="step-actions">
+      <button id="btn-analyze" class="btn btn-primary btn-xl" disabled>
+        <i class="fas fa-search"></i> Analisar e Organizar
+      </button>
+    </div>
+
+    <!-- Info cards -->
+    <div class="info-grid">
+      <div class="info-card">
+        <i class="fas fa-file-code info-icon ymap"></i>
+        <h3>.ymap</h3>
+        <p>Map placements — posicionamento de entidades no mundo</p>
+      </div>
+      <div class="info-card">
+        <i class="fas fa-cubes info-icon ytyp"></i>
+        <h3>.ytyp</h3>
+        <p>Map types — definição dos archetypes/modelos</p>
+      </div>
+      <div class="info-card">
+        <i class="fas fa-shield-alt info-icon ybn"></i>
+        <h3>.ybn</h3>
+        <p>Collision bounds — colisões estáticas do mapa</p>
+      </div>
+      <div class="info-card">
+        <i class="fas fa-cube info-icon ydr"></i>
+        <h3>.ydr / .ydd</h3>
+        <p>Drawables — modelos 3D simples e dicionários</p>
+      </div>
+      <div class="info-card">
+        <i class="fas fa-image info-icon ytd"></i>
+        <h3>.ytd</h3>
+        <p>Texture dictionaries — texturas dos modelos</p>
+      </div>
+      <div class="info-card">
+        <i class="fas fa-car info-icon yft"></i>
+        <h3>.yft</h3>
+        <p>Fragments — objetos complexos e destrutíveis</p>
+      </div>
+      <div class="info-card">
+        <i class="fas fa-file-alt info-icon ymf"></i>
+        <h3>_manifest.ymf</h3>
+        <p>Manifest — arquivo chave lido pelo CodeWalker para agrupar mapas</p>
+      </div>
+      <div class="info-card">
+        <i class="fas fa-road info-icon ynd"></i>
+        <h3>.ynd / .ynv</h3>
+        <p>Path nodes — nós de caminho para NPCs e GPS</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ── STEP 2: Results ── -->
+  <section id="step-results" class="step" style="display:none">
+
+    <!-- Stats bar -->
+    <div id="stats-bar" class="stats-bar">
+      <div class="stat-item">
+        <span class="stat-value" id="stat-resources">0</span>
+        <span class="stat-label">Recursos</span>
+      </div>
+      <div class="stat-item">
+        <span class="stat-value" id="stat-total-files">0</span>
+        <span class="stat-label">Arquivos</span>
+      </div>
+      <div class="stat-item">
+        <span class="stat-value" id="stat-unclassified">0</span>
+        <span class="stat-label">Não Classificados</span>
+      </div>
+      <div class="stat-item">
+        <span class="stat-value" id="stat-method-ymf">0</span>
+        <span class="stat-label">Via Manifest</span>
+      </div>
+      <div class="stat-item">
+        <span class="stat-value" id="stat-method-name">0</span>
+        <span class="stat-label">Via Nome</span>
+      </div>
+    </div>
+
+    <!-- Toolbar -->
+    <div class="results-toolbar">
+      <div class="toolbar-left">
+        <input type="text" id="search-input" class="search-input" placeholder="&#xf002;  Filtrar recursos..." />
+        <div class="filter-chips" id="filter-chips">
+          <button class="chip active" data-filter="all">Todos</button>
+          <button class="chip" data-filter="YMF">Via YMF</button>
+          <button class="chip" data-filter="XML">Via XML</button>
+          <button class="chip" data-filter="NAME">Via Nome</button>
+        </div>
+      </div>
+      <div class="toolbar-right">
+        <button id="btn-expand-all" class="btn btn-ghost btn-sm">
+          <i class="fas fa-expand-alt"></i> Expandir Todos
+        </button>
+        <button id="btn-collapse-all" class="btn btn-ghost btn-sm">
+          <i class="fas fa-compress-alt"></i> Recolher
+        </button>
+      </div>
+    </div>
+
+    <!-- Ext summary pills -->
+    <div id="ext-summary" class="ext-summary"></div>
+
+    <!-- Resources list -->
+    <div id="resources-list" class="resources-list"></div>
+
+    <!-- Unclassified section -->
+    <div id="unclassified-section" class="unclassified-section" style="display:none">
+      <div class="section-header" id="unclassified-header">
+        <i class="fas fa-question-circle"></i>
+        <span id="unclassified-title">Arquivos Não Classificados</span>
+        <i class="fas fa-chevron-down toggle-icon"></i>
+      </div>
+      <div id="unclassified-body" class="file-grid"></div>
+    </div>
+
+    <!-- Download panel -->
+    <div id="download-panel" class="download-panel">
+      <div class="download-options">
+        <label class="checkbox-label">
+          <input type="checkbox" id="opt-fxmanifest" checked/>
+          <span>Gerar <code>fxmanifest.lua</code> para cada recurso</span>
+        </label>
+        <label class="checkbox-label">
+          <input type="checkbox" id="opt-unclassified" checked/>
+          <span>Incluir pasta <code>_nao_classificados/</code></span>
+        </label>
+      </div>
+      <button id="btn-download" class="btn btn-success btn-xl">
+        <i class="fas fa-download"></i> Baixar ZIP Organizado
+      </button>
+    </div>
+
+  </section>
+
+</main>
+
+<!-- ══════════════════ MODAL: Manifest Preview ══════════════════ -->
+<div id="modal-manifest" class="modal" style="display:none">
+  <div class="modal-overlay" id="modal-overlay"></div>
+  <div class="modal-box">
+    <div class="modal-header">
+      <h3><i class="fas fa-file-code"></i> Preview — fxmanifest.lua</h3>
+      <button class="modal-close" id="modal-close"><i class="fas fa-times"></i></button>
+    </div>
+    <div class="modal-body">
+      <pre id="manifest-preview-content"></pre>
+    </div>
+  </div>
+</div>
+
+<!-- ══════════════════ MODAL: Renomear ══════════════════ -->
+<div id="modal-rename" class="modal" style="display:none">
+  <div class="modal-overlay" id="modal-rename-overlay"></div>
+  <div class="modal-box modal-sm">
+    <div class="modal-header">
+      <h3><i class="fas fa-edit"></i> Renomear Recurso</h3>
+      <button class="modal-close" id="modal-rename-close"><i class="fas fa-times"></i></button>
+    </div>
+    <div class="modal-body">
+      <label>Novo nome:</label>
+      <input type="text" id="rename-input" class="text-input" placeholder="nome_do_recurso"/>
+      <p class="input-hint">Apenas letras, números, _ e -</p>
+      <div class="modal-actions">
+        <button id="btn-rename-confirm" class="btn btn-primary">Salvar</button>
+        <button id="btn-rename-cancel" class="btn btn-ghost">Cancelar</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ══════════════════ TOAST ══════════════════ -->
+<div id="toast-container"></div>
+
+<script src="/static/js/app.js"></script>
+</body>
+</html>
